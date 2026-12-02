@@ -34,4 +34,5 @@ jobs:
     uses: ./.github/workflows/python.yml
     with:
       working-directory: fixtures/python
+      install: pyyaml
       test: python -m unittest discover -s tests -v

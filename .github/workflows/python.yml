@@ -58,8 +58,10 @@ jobs:
         if: inputs.install != ''
         env:
           PKGS: ${{ inputs.install }}
-        # Word-split on purpose: PKGS is a list of requirements.
-        run: python -m pip install -q $PKGS
+        # PKGS is a space-separated list of requirements, split into an array.
+        run: |
+          read -ra pkgs <<< "$PKGS"
+          python -m pip install -q "${pkgs[@]}"
 
       - name: Every source file compiles
         # Catches a script edited and never run, which a suite that imports only some
