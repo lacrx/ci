@@ -1,0 +1,38 @@
+# lacrx/ci checks itself on every pull request: lint every workflow, require sha pins on
+# third-party actions, and call the reusable workflows the way a consumer does.
+name: self-test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+      - name: actionlint
+        run: |
+          curl -sSfL -o al.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "$(cat .github/actionlint.sha256)  al.tgz" | sha256sum -c -
+          tar -xzf al.tgz actionlint
+          ./actionlint -color
+      - name: Third-party actions are pinned to a sha
+        run: bash scripts/check-pins.sh
+
+  spec-gate:
+    uses: ./.github/workflows/spec-gate.yml
+
+  python:
+    uses: ./.github/workflows/python.yml
+    with:
+      working-directory: fixtures/python
+      install: pyyaml
+      test: python -m unittest discover -s tests -v

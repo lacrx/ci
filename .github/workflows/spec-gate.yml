@@ -1,0 +1,70 @@
+# The spec gate, called from every repository that has one. The steps and the
+# `lacrx/spec-check` pin live here and nowhere else (vault spec 2026-12-02-central-ci, S1).
+#
+# Caller, in the consuming repository's `.github/workflows/ci.yml`:
+#
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, edited, ready_for_review]
+#   jobs:
+#     spec-gate:
+#       uses: lacrx/ci/.github/workflows/spec-gate.yml@main
+#
+# The check run is then named `spec-gate / check`.
+#
+# `edited` belongs in the caller's trigger list because the pull request BODY is the record.
+# A body edited after the gate ran would otherwise keep a green tick earned by text that is
+# no longer there.
+#
+# What the gate wants: `Why:`, `Rule:` and `Verified:`, plus a `Spec:` trailer naming a spec
+# file, `in-message`, or `none (<reason>)`. Tier 2 wants a spec file; the tier-2 list comes
+# from `.spec-tier2`, the review workflow's `paths:` block, or the tool's defaults.
+name: spec-gate
+
+on:
+  workflow_call:
+    inputs:
+      docs:
+        description: Space-separated files whose generated `spec-check:rules` block must be current.
+        type: string
+        default: ""
+      workflow:
+        description: The review workflow whose `paths:` block is part of the tier-2 list.
+        type: string
+        default: .github/workflows/code-review.yml
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: spec-gate-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          # The tier is decided by what the merge brings in, which needs the base branch.
+          fetch-depth: 0
+
+      - name: Write the body to a file
+        env:
+          # Through the environment, never interpolated into the script. A title or body is
+          # attacker-controlled text, and `${{ }}` inside `run:` is substituted before bash
+          # sees the line.
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "${BODY:-}" > "${RUNNER_TEMP}/pr-body.txt"
+
+      - uses: lacrx/spec-check@df1929f8b6cde6c9f01aad09349a3a1b21e46c35  # 2026-11-30, a repeated Spec trailer is one spec
+        with:
+          body-file: ${{ runner.temp }}/pr-body.txt
+          title: ${{ github.event.pull_request.title }}
+          base: ${{ github.event.pull_request.base.ref }}
+          # Cross-repository and machine-state specs live in the vault, which a runner
+          # cannot read and must not pretend to.
+          external-prefix: vault/
+          workflow: ${{ inputs.workflow }}
+          docs: ${{ inputs.docs }}
